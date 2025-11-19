@@ -47,26 +47,42 @@ fn validate_ack(payload: &[u8]) -> bool {
 }
 
 const INIT_SEQUENCE_1: [u8; 8] = [0x04, 0x00, 0x00, 0x00, 0x01, 0x07, 0x00, 0x00];
+const INIT_SEQUENCE_2: [u8; 8] = [0x04, 0x00, 0x00, 0x00, 0x01, 0x08, 0x01, 0x00];
 
-fn initialize(mut port: Box<dyn SerialPort>) {
-    let payload = frame_payload(&INIT_SEQUENCE_1);
-    port.write_all(&payload).expect("write failed");
-
+fn write_and_validate(port: &mut Box<dyn SerialPort>, data: &[u8]) {
     let mut serial_buf: Vec<u8> = vec![0; 128];
+
+    let payload = frame_payload(data);
+    for x in &payload {
+        print!("0x{:02x}, ", x);
+    }
+    println!("");
+
+    port.write_all(&payload).expect("write failed");
 
     let bytes_read = port.read(serial_buf.as_mut_slice()).unwrap();
     let payload = &serial_buf[0..bytes_read];
+    for x in payload {
+        print!("0x{:02x}, ", x);
+    }
+    println!("");
+
     assert!(validate_ack(payload), "invalid payload");
+}
+
+fn initialize(port: &mut Box<dyn SerialPort>) {
+    write_and_validate(port, &INIT_SEQUENCE_1);
+    write_and_validate(port, &INIT_SEQUENCE_2);
 }
 
 fn main() {
     let port_name = "/dev/ttyACM0";
     let baud_rate = 115200;
 
-    let port: Box<dyn SerialPort> = serialport::new(port_name, baud_rate)
-        .timeout(Duration::from_millis(100))
+    let mut port: Box<dyn SerialPort> = serialport::new(port_name, baud_rate)
+        .timeout(Duration::from_millis(10))
         .open()
         .expect("failed to open port");
 
-    initialize(port);
+    initialize(&mut port);
 }
