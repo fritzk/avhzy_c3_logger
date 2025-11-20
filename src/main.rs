@@ -48,6 +48,29 @@ fn validate_ack(payload: &[u8]) -> bool {
     validate_checksum(&data[..data.len() - 1], *checksum) && data[7] == ACK_PACKET
 }
 
+fn split_payload(entire_payload: &[u8]) -> Vec<Vec<u8>> {
+    let mut split_payload: Vec<Vec<u8>> = Vec::new();
+    let mut payload: Vec<u8> = Vec::new();
+    let mut last_byte: u8 = 0x5a;
+
+    for &byte in entire_payload {
+        if last_byte == 0x5a && byte == 0xa5 {
+            if !payload.is_empty() {
+                split_payload.push(payload);
+            }
+            payload = Vec::new();
+        }
+        last_byte = byte;
+        payload.push(byte);
+    }
+
+    if !payload.is_empty() {
+        split_payload.push(payload);
+    }
+
+    split_payload
+}
+
 const INIT_SEQUENCE_1: [u8; 8] = [0x04, 0x00, 0x00, 0x00, 0x01, 0x07, 0x00, 0x00];
 const INIT_SEQUENCE_2: [u8; 8] = [0x04, 0x00, 0x00, 0x00, 0x01, 0x08, 0x01, 0x00];
 const INIT_SEQUENCE_3: [u8; 12] = [
@@ -88,9 +111,13 @@ fn write_and_validate(port: &mut Box<dyn SerialPort>, data: &[u8]) {
 
     let bytes_read = port.read(serial_buf.as_mut_slice()).unwrap();
     let payload = &serial_buf[0..bytes_read];
-    print_payload(payload);
 
-    assert!(validate_ack(payload), "invalid payload");
+    let payloads = split_payload(payload);
+
+    // When streaming starts, multiple payloads can be sent when the sample rate
+    // is changed. Only the first payload needs validation.
+    print_payload(&payloads[0]);
+    assert!(validate_ack(&payloads[0]), "invalid payload");
 }
 
 fn initialize(port: &mut Box<dyn SerialPort>) {
@@ -108,6 +135,7 @@ fn initialize(port: &mut Box<dyn SerialPort>) {
 }
 
 fn change_sample_rate(port: &mut Box<dyn SerialPort>, sample_rate_hz: u32) {
+    // Sample rate may be max / desired as 1 is the highest rate and 1000 is slow
     const SAMPLE_RATE_HEADER: [u8; 8] = [0x08, 0x00, 0x00, 0x00, 0x01, 0x09, 0x0b, 0x00];
 
     let mut packet: [u8; 12] = [0; 12];
@@ -119,6 +147,36 @@ fn change_sample_rate(port: &mut Box<dyn SerialPort>, sample_rate_hz: u32) {
     packet[10] = rate_bytes[2];
 
     write_and_validate(port, &packet);
+}
+
+fn print_values(data: &[u8]) {
+    // Need to validate packets. During streaming others get in
+    if data.len() < 16 {
+        return;
+    }
+    let bytes = &data[6..];
+    let voltage = f32::from_le_bytes([bytes[3], bytes[4], bytes[5], bytes[6]]);
+    let current = f32::from_le_bytes([bytes[7], bytes[8], bytes[9], bytes[10]]);
+    let power = f32::from_le_bytes([bytes[11], bytes[12], bytes[13], bytes[14]]);
+
+    println!("{:11.8}, {:11.8}, {:11.8}", voltage, current, power);
+}
+
+fn read_samples(port: &mut Box<dyn SerialPort>) {
+    let mut serial_buf: Vec<u8> = vec![0; 128];
+
+    println!("voltage, current, power");
+    loop {
+        let bytes_read = port.read(serial_buf.as_mut_slice()).unwrap();
+        let payload = &serial_buf[0..bytes_read];
+
+        let payloads = split_payload(payload);
+
+        for payload in payloads {
+            print_payload(&payload);
+            print_values(&payload);
+        }
+    }
 }
 
 fn is_valid_rate(rate: u32) -> bool {
@@ -154,12 +212,13 @@ fn main() {
     let baud_rate = 115200;
 
     let mut port: Box<dyn SerialPort> = serialport::new(port_name, baud_rate)
-        .timeout(Duration::from_millis(10))
+        .timeout(Duration::from_secs(5))
         .open()
         .expect("failed to open port");
 
     initialize(&mut port);
-    change_sample_rate(&mut port, 200)
+    change_sample_rate(&mut port, sample_rate);
+    read_samples(&mut port);
 }
 
 fn is_debug_enabled() -> bool {
