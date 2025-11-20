@@ -1,4 +1,6 @@
 use serialport::SerialPort;
+use std::env;
+use std::thread;
 use std::time::Duration;
 
 const START_FRAME: u8 = 0xA5;
@@ -48,24 +50,48 @@ fn validate_ack(payload: &[u8]) -> bool {
 
 const INIT_SEQUENCE_1: [u8; 8] = [0x04, 0x00, 0x00, 0x00, 0x01, 0x07, 0x00, 0x00];
 const INIT_SEQUENCE_2: [u8; 8] = [0x04, 0x00, 0x00, 0x00, 0x01, 0x08, 0x01, 0x00];
+const INIT_SEQUENCE_3: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x02, 0x00, 0x14, 0x00, 0x00, 0x00,
+];
+const INIT_SEQUENCE_4: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x03, 0x00, 0x13, 0x00, 0x00, 0x00,
+];
+const INIT_SEQUENCE_5: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x04, 0x00, 0x01, 0x00, 0x00, 0x00,
+];
+const INIT_SEQUENCE_6: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x05, 0x00, 0x06, 0x00, 0x00, 0x00,
+];
+const INIT_SEQUENCE_7: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x06, 0x00, 0x04, 0x00, 0x00, 0x00,
+];
+const INIT_SEQUENCE_8: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x07, 0x00, 0x02, 0x00, 0x00, 0x00,
+];
+const INIT_SEQUENCE_9: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x08, 0x00, 0x03, 0x00, 0x00, 0x00,
+];
+const INIT_SEQUENCE_10: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x09, 0x00, 0x07, 0x00, 0x00, 0x00,
+];
+const INIT_SEQUENCE_11: [u8; 8] = [0x04, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x0a, 0x00];
+const INIT_SEQUENCE_12: [u8; 12] = [
+    0x08, 0x00, 0x00, 0x00, 0x01, 0x09, 0x0b, 0x00, 0x64, 0x00, 0x00, 0x00,
+];
 
 fn write_and_validate(port: &mut Box<dyn SerialPort>, data: &[u8]) {
     let mut serial_buf: Vec<u8> = vec![0; 128];
 
     let payload = frame_payload(data);
-    for x in &payload {
-        print!("0x{:02x}, ", x);
-    }
-    println!("");
+    print_payload(&payload);
+
+    thread::sleep(Duration::from_millis(10));
 
     port.write_all(&payload).expect("write failed");
 
     let bytes_read = port.read(serial_buf.as_mut_slice()).unwrap();
     let payload = &serial_buf[0..bytes_read];
-    for x in payload {
-        print!("0x{:02x}, ", x);
-    }
-    println!("");
+    print_payload(payload);
 
     assert!(validate_ack(payload), "invalid payload");
 }
@@ -73,6 +99,16 @@ fn write_and_validate(port: &mut Box<dyn SerialPort>, data: &[u8]) {
 fn initialize(port: &mut Box<dyn SerialPort>) {
     write_and_validate(port, &INIT_SEQUENCE_1);
     write_and_validate(port, &INIT_SEQUENCE_2);
+    write_and_validate(port, &INIT_SEQUENCE_3);
+    write_and_validate(port, &INIT_SEQUENCE_4);
+    write_and_validate(port, &INIT_SEQUENCE_5);
+    write_and_validate(port, &INIT_SEQUENCE_6);
+    write_and_validate(port, &INIT_SEQUENCE_7);
+    write_and_validate(port, &INIT_SEQUENCE_8);
+    write_and_validate(port, &INIT_SEQUENCE_9);
+    write_and_validate(port, &INIT_SEQUENCE_10);
+    write_and_validate(port, &INIT_SEQUENCE_11);
+    write_and_validate(port, &INIT_SEQUENCE_12);
 }
 
 fn main() {
@@ -85,4 +121,20 @@ fn main() {
         .expect("failed to open port");
 
     initialize(&mut port);
+}
+
+fn is_debug_enabled() -> bool {
+    match env::var("PRINT_PAYLOAD") {
+        Ok(val) => val == "1" || val.to_lowercase() == "true",
+        Err(_) => false,
+    }
+}
+
+fn print_payload(payload: &[u8]) {
+    if is_debug_enabled() {
+        for x in payload {
+            print!("0x{:02x}, ", x);
+        }
+        println!("");
+    }
 }
