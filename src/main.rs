@@ -2,6 +2,7 @@ use serialport::SerialPort;
 use std::env;
 use std::thread;
 use std::time::Duration;
+use std::time::Instant;
 
 const START_FRAME: u8 = 0xA5;
 const END_FRAME: u8 = 0x5A;
@@ -149,7 +150,7 @@ fn change_sample_rate(port: &mut Box<dyn SerialPort>, sample_rate_hz: u32) {
     write_and_validate(port, &packet);
 }
 
-fn print_values(data: &[u8]) {
+fn print_values(data: &[u8], time_ms: u128) {
     // Need to validate packets. During streaming others get in
     if data.len() < 16 {
         return;
@@ -159,22 +160,28 @@ fn print_values(data: &[u8]) {
     let current = f32::from_le_bytes([bytes[7], bytes[8], bytes[9], bytes[10]]);
     let power = f32::from_le_bytes([bytes[11], bytes[12], bytes[13], bytes[14]]);
 
-    println!("{:11.8}, {:11.8}, {:11.8}", voltage, current, power);
+    println!(
+        "{:10}, {:11.8}, {:11.8}, {:11.8}",
+        time_ms, voltage, current, power
+    );
 }
 
 fn read_samples(port: &mut Box<dyn SerialPort>) {
     let mut serial_buf: Vec<u8> = vec![0; 128];
+    let start_time = Instant::now();
 
-    println!("voltage, current, power");
+    println!("time, voltage, current, power");
     loop {
         let bytes_read = port.read(serial_buf.as_mut_slice()).unwrap();
         let payload = &serial_buf[0..bytes_read];
+
+        let elapsed_ms = start_time.elapsed().as_millis();
 
         let payloads = split_payload(payload);
 
         for payload in payloads {
             print_payload(&payload);
-            print_values(&payload);
+            print_values(&payload, elapsed_ms);
         }
     }
 }
