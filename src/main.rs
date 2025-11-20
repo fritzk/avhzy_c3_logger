@@ -75,9 +75,6 @@ const INIT_SEQUENCE_10: [u8; 12] = [
     0x08, 0x00, 0x00, 0x00, 0x01, 0x05, 0x09, 0x00, 0x07, 0x00, 0x00, 0x00,
 ];
 const INIT_SEQUENCE_11: [u8; 8] = [0x04, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x0a, 0x00];
-const INIT_SEQUENCE_12: [u8; 12] = [
-    0x08, 0x00, 0x00, 0x00, 0x01, 0x09, 0x0b, 0x00, 0x64, 0x00, 0x00, 0x00,
-];
 
 fn write_and_validate(port: &mut Box<dyn SerialPort>, data: &[u8]) {
     let mut serial_buf: Vec<u8> = vec![0; 128];
@@ -108,10 +105,51 @@ fn initialize(port: &mut Box<dyn SerialPort>) {
     write_and_validate(port, &INIT_SEQUENCE_9);
     write_and_validate(port, &INIT_SEQUENCE_10);
     write_and_validate(port, &INIT_SEQUENCE_11);
-    write_and_validate(port, &INIT_SEQUENCE_12);
+}
+
+fn change_sample_rate(port: &mut Box<dyn SerialPort>, sample_rate_hz: u32) {
+    const SAMPLE_RATE_HEADER: [u8; 8] = [0x08, 0x00, 0x00, 0x00, 0x01, 0x09, 0x0b, 0x00];
+
+    let mut packet: [u8; 12] = [0; 12];
+    packet[0..SAMPLE_RATE_HEADER.len()].copy_from_slice(&SAMPLE_RATE_HEADER);
+
+    let rate_bytes = sample_rate_hz.to_le_bytes();
+    packet[8] = rate_bytes[0];
+    packet[9] = rate_bytes[1];
+    packet[10] = rate_bytes[2];
+
+    write_and_validate(port, &packet);
+}
+
+fn is_valid_rate(rate: u32) -> bool {
+    const VALID_SAMPLE_RATES: &[u32] = &[1, 2, 5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000];
+    VALID_SAMPLE_RATES.contains(&rate)
 }
 
 fn main() {
+    let args: Vec<String> = env::args().collect();
+    let mut sample_rate = 10;
+
+    if args.len() == 2 {
+        let number_arg = &args[1];
+        sample_rate = match number_arg.parse() {
+            Ok(num) => num,
+            Err(_) => {
+                eprintln!(
+                    "Error: sample rate needs to be a positive number: '{}'.",
+                    number_arg
+                );
+                return;
+            }
+        }
+    }
+
+    if !is_valid_rate(sample_rate) {
+        eprintln!("Error: {} Hz is not a valid sample rate.", sample_rate);
+        eprintln!("Usage: {} <sample_rate>", args[0]);
+        return;
+    }
+
     let port_name = "/dev/ttyACM0";
     let baud_rate = 115200;
 
@@ -121,6 +159,7 @@ fn main() {
         .expect("failed to open port");
 
     initialize(&mut port);
+    change_sample_rate(&mut port, 200)
 }
 
 fn is_debug_enabled() -> bool {
