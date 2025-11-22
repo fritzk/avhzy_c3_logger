@@ -2,7 +2,6 @@ use serialport::SerialPort;
 use std::env;
 use std::thread;
 use std::time::Duration;
-use std::time::Instant;
 
 const START_FRAME: u8 = 0xA5;
 const END_FRAME: u8 = 0x5A;
@@ -135,14 +134,14 @@ fn initialize(port: &mut Box<dyn SerialPort>) {
     write_and_validate(port, &INIT_SEQUENCE_11);
 }
 
-fn change_sample_rate(port: &mut Box<dyn SerialPort>, sample_rate_hz: u32) {
+fn change_sample_rate(port: &mut Box<dyn SerialPort>, sample_rate_ms: u32) {
     // Sample rate may be max / desired as 1 is the highest rate and 1000 is slow
     const SAMPLE_RATE_HEADER: [u8; 8] = [0x08, 0x00, 0x00, 0x00, 0x01, 0x09, 0x0b, 0x00];
 
     let mut packet: [u8; 12] = [0; 12];
     packet[0..SAMPLE_RATE_HEADER.len()].copy_from_slice(&SAMPLE_RATE_HEADER);
 
-    let rate_bytes = sample_rate_hz.to_le_bytes();
+    let rate_bytes = sample_rate_ms.to_le_bytes();
     packet[8] = rate_bytes[0];
     packet[9] = rate_bytes[1];
     packet[10] = rate_bytes[2];
@@ -166,29 +165,23 @@ fn print_values(data: &[u8], time_ms: u128) {
     );
 }
 
-fn read_samples(port: &mut Box<dyn SerialPort>) {
+fn read_samples(port: &mut Box<dyn SerialPort>, sample_rate: u32) {
     let mut serial_buf: Vec<u8> = vec![0; 128];
-    let start_time = Instant::now();
+    let mut elapsed_time_ms = 0;
 
     println!("time, voltage, current, power");
     loop {
         let bytes_read = port.read(serial_buf.as_mut_slice()).unwrap();
         let payload = &serial_buf[0..bytes_read];
 
-        let elapsed_ms = start_time.elapsed().as_millis();
-
         let payloads = split_payload(payload);
 
         for payload in payloads {
             print_payload(&payload);
-            print_values(&payload, elapsed_ms);
+            print_values(&payload, elapsed_time_ms);
+            elapsed_time_ms += sample_rate as u128;
         }
     }
-}
-
-fn is_valid_rate(rate: u32) -> bool {
-    const VALID_SAMPLE_RATES: &[u32] = &[1, 2, 5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000];
-    VALID_SAMPLE_RATES.contains(&rate)
 }
 
 fn main() {
@@ -209,8 +202,12 @@ fn main() {
         }
     }
 
-    if !is_valid_rate(sample_rate) {
-        eprintln!("Error: {} Hz is not a valid sample rate.", sample_rate);
+    const VALID_MS_PER_SAMPLE: &[u32] = &[1, 2, 5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000];
+    if !VALID_MS_PER_SAMPLE.contains(&sample_rate) {
+        eprintln!(
+            "Error: {} Hz is not a valid sample rate. Must be one of {:?}",
+            sample_rate, VALID_MS_PER_SAMPLE
+        );
         eprintln!("Usage: {} <sample_rate>", args[0]);
         return;
     }
@@ -225,7 +222,7 @@ fn main() {
 
     initialize(&mut port);
     change_sample_rate(&mut port, sample_rate);
-    read_samples(&mut port);
+    read_samples(&mut port, sample_rate);
 }
 
 fn is_debug_enabled() -> bool {
