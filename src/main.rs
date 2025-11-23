@@ -168,15 +168,29 @@ fn print_values(data: &[u8], time_ms: u128) {
 fn read_samples(port: &mut Box<dyn SerialPort>, sample_rate: u32) {
     let mut serial_buf: Vec<u8> = vec![0; 128];
     let mut elapsed_time_ms = 0;
+    let mut left_over_payload: Vec<u8> = Vec::new();
 
     println!("time, voltage, current, power");
     loop {
         let bytes_read = port.read(serial_buf.as_mut_slice()).unwrap();
         let payload = &serial_buf[0..bytes_read];
+        let payloads;
 
-        let payloads = split_payload(payload);
+        // When running at a larger number of samples per second
+        // some packets will be split between serial port reads.
+        if !left_over_payload.is_empty() {
+            left_over_payload.extend(payload);
+            payloads = split_payload(&left_over_payload);
+        } else {
+            payloads = split_payload(payload);
+        }
 
         for payload in payloads {
+            let last_element = payload.last().unwrap();
+            if *last_element != END_FRAME {
+                left_over_payload = payload;
+                break;
+            }
             print_payload(&payload);
             print_values(&payload, elapsed_time_ms);
             elapsed_time_ms += sample_rate as u128;
